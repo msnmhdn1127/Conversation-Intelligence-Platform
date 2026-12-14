@@ -16,5 +16,6 @@ data/
 eval/reports/*/
 !eval/reports/.gitkeep
 *.wav
+!samples/*.wav
 *.mp3
 *.mp4
