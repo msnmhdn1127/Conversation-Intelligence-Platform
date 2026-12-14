@@ -120,3 +120,7 @@ Each run writes `eval/reports/transcription-<split>-<time>/` with `results.json`
 3. **M3 Real-time**: WebSocket streaming, partial transcripts, live notes, TTFT.
 4. **M4 Search, speakers, voice**: full-text and semantic search, voice-profile speaker identification, TTS, analytics dashboard.
 5. **M5 Hardening and report**: auth, load test, full AMI benchmark report.
+
+## License
+
+Released under the [MIT License](LICENSE).
