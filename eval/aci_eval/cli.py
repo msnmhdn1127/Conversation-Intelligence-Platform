@@ -13,7 +13,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from aci_eval import ami, metrics
+from aci_eval import ami, metrics, text_metrics
+from aci_eval.text_metrics import MatchCounts
 
 
 def _pipeline(args):
@@ -158,6 +159,146 @@ def render_report(config: dict, summary: dict, rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def cmd_insights(args) -> None:
+    """Summary quality and decision / action item F1 against AMI abstractive summaries.
+
+    Input is the manual transcript grouped into speaker turns, so these numbers measure the
+    LLM step on its own, independent of speech recognition errors.
+    """
+    import asyncio
+
+    from app.llm.client import ClaudeInsightsExtractor
+
+    meetings = ami.prepare(args.split, args.root, args.limit)
+    extractor = ClaudeInsightsExtractor(model=args.model, effort=args.effort)
+    judge = None
+    if args.matcher == "judge":
+        from aci_eval.judge import ClaudeJudge
+
+        judge = ClaudeJudge(model=args.judge_model)
+
+    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    out_dir = args.out / f"insights-{args.split}-{run_id}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    rows = []
+    for m in meetings:
+        gold = ami.abstractive_summary(args.root, m)
+        if gold is None or not gold["abstract"]:
+            print(f"[{m}] no abstractive summary, skipped", flush=True)
+            continue
+        segments = ami.reference_segments(ami.reference_words(args.root, m))
+        print(f"[{m}] {len(segments)} turns, extracting...", flush=True)
+        t0 = time.perf_counter()
+        result = asyncio.run(extractor.extract(segments, None))
+        latency = time.perf_counter() - t0
+        ins = result.insights
+        (out_dir / f"{m}.insights.json").write_text(ins.model_dump_json(indent=2))
+
+        pred_actions = [a.task for a in ins.action_items]
+        pred_decisions = [d.text for d in ins.decisions]
+        if judge is not None:
+            a_pairs = judge.match("action item", gold["actions"], pred_actions)
+            d_pairs = judge.match("decision", gold["decisions"], pred_decisions)
+        else:
+            a_pairs = text_metrics.lexical_matches(gold["actions"], pred_actions)
+            d_pairs = text_metrics.lexical_matches(gold["decisions"], pred_decisions)
+        reference = " ".join(gold["abstract"])
+        row = {
+            "meeting": m,
+            "latency_s": latency,
+            "model": result.model,
+            "usage": result.usage,
+            "actions": text_metrics.match_counts(gold["actions"], pred_actions, a_pairs).as_dict(),
+            "decisions": text_metrics.match_counts(
+                gold["decisions"], pred_decisions, d_pairs
+            ).as_dict(),
+            "rouge": text_metrics.rouge(reference, ins.summary),
+        }
+        if judge is not None:
+            row["summary_judge"] = judge.score_summary(reference, ins.summary)
+        rows.append(row)
+        print(json.dumps({k: row[k] for k in ("meeting", "actions", "rouge")}), flush=True)
+
+    summary = aggregate_insights(rows)
+    config = {
+        "split": args.split,
+        "model": args.model,
+        "effort": args.effort,
+        "matcher": args.matcher,
+        "judge_model": args.judge_model if judge else None,
+        "input": "AMI manual transcript (speaker turns)",
+    }
+    (out_dir / "results.json").write_text(
+        json.dumps({"config": config, "summary": summary, "meetings": rows}, indent=2)
+    )
+    (out_dir / "report.md").write_text(render_insights_report(config, summary, rows))
+    print(f"\nreport: {out_dir / 'report.md'}")
+
+
+def aggregate_insights(rows: list[dict]) -> dict:
+    def total(key: str) -> MatchCounts:
+        acc = MatchCounts(0, 0, 0)
+        for r in rows:
+            acc = acc + MatchCounts(r[key]["gold"], r[key]["predicted"], r[key]["matched"])
+        return acc
+
+    n = max(len(rows), 1)
+    out = {
+        "meetings": len(rows),
+        "actions": total("actions").as_dict(),
+        "decisions": total("decisions").as_dict(),
+        "rouge": {k: sum(r["rouge"][k] for r in rows) / n for k in ("rouge1", "rouge2", "rougeL")},
+        "latency_s_mean": sum(r["latency_s"] for r in rows) / n,
+    }
+    judged = [r["summary_judge"] for r in rows if "summary_judge" in r]
+    if judged:
+        out["summary_judge"] = {
+            k: sum(j[k] for j in judged) / len(judged)
+            for k in ("coverage", "accuracy", "conciseness")
+        }
+    return out
+
+
+def render_insights_report(config: dict, summary: dict, rows: list[dict]) -> str:
+    pct = lambda v: f"{100 * v:.1f}%"  # noqa: E731
+    a, d = summary["actions"], summary["decisions"]
+    lines = [
+        f"# AMI meeting intelligence benchmark ({config['split']})",
+        "",
+        f"{summary['meetings']} meetings, `{config['model']}` at effort `{config['effort']}`, "
+        f"input: {config['input']}, matcher: {config['matcher']}.",
+        "",
+        "| Metric | Precision | Recall | F1 |",
+        "| --- | --- | --- | --- |",
+        f"| Action items | {pct(a['precision'])} | {pct(a['recall'])} | {pct(a['f1'])} |",
+        f"| Decisions | {pct(d['precision'])} | {pct(d['recall'])} | {pct(d['f1'])} |",
+        "",
+        "| Summary metric | Value |",
+        "| --- | --- |",
+    ]
+    for k, v in summary["rouge"].items():
+        lines.append(f"| {k} F1 | {v:.3f} |")
+    for k, v in summary.get("summary_judge", {}).items():
+        lines.append(f"| Judge {k} (1-5) | {v:.2f} |")
+    lines.append(f"| Mean extraction latency | {summary['latency_s_mean']:.1f} s |")
+    lines += ["", "## Per meeting", "", "| Meeting | Action F1 | Decision F1 | ROUGE-L |"]
+    lines.append("| --- | --- | --- | --- |")
+    for r in rows:
+        lines.append(
+            f"| {r['meeting']} | {pct(r['actions']['f1'])} | {pct(r['decisions']['f1'])} "
+            f"| {r['rouge']['rougeL']:.3f} |"
+        )
+    lines += [
+        "",
+        "Notes: gold items come from the AMI abstractive summaries (abstract, actions,",
+        "decisions). Micro-averaged precision, recall and F1 over all items. Matching is",
+        "one-to-one; with the judge matcher Claude pairs items by substance.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="aci-eval")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -181,6 +322,15 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("--collar", type=float, default=0.0)
     sp.add_argument("--out", type=Path, default=Path("eval/reports"))
     sp.set_defaults(func=cmd_transcription)
+
+    sp = sub.add_parser("insights", help="summary quality, decision and action item F1")
+    common(sp)
+    sp.add_argument("--model", default="claude-opus-5-5")
+    sp.add_argument("--effort", default="high")
+    sp.add_argument("--matcher", choices=["judge", "lexical"], default="judge")
+    sp.add_argument("--judge-model", default="claude-opus-5-5")
+    sp.add_argument("--out", type=Path, default=Path("eval/reports"))
+    sp.set_defaults(func=cmd_insights)
 
     args = p.parse_args(argv)
     if getattr(args, "language", None) == "auto":

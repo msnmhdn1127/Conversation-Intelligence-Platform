@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.insights import router as insights_router
 from app.api.meetings import router as meetings_router
 
 
@@ -18,6 +19,7 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(meetings_router)
+    app.include_router(insights_router)
     return app
 
 

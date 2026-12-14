@@ -75,7 +75,9 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-input[type='text'] {
+input[type='text'],
+input[type='date'],
+select {
   font: inherit;
   padding: 6px 10px;
   border: 1px solid var(--border);

@@ -1,0 +1,174 @@
+<section class="card insights">
+  <div class="head">
+    <h2>Meeting intelligence</h2>
+    <div class="actions">
+      <a class="button" [href]="minutesUrl('pdf')" download>Minutes PDF</a>
+      <a class="button" [href]="minutesUrl('docx')" download>Word</a>
+      <a class="button" [href]="minutesUrl('md')" download>Markdown</a>
+      <button
+        (click)="regenerate()"
+        [disabled]="busy() || status() === 'pending' || status() === 'processing'"
+      >
+        {{ data() ? 'Regenerate' : 'Generate' }}
+      </button>
+    </div>
+  </div>
+
+  @switch (status()) {
+    @case ('processing') {
+      <p class="muted">Claude is reading the transcript…</p>
+    }
+    @case ('pending') {
+      <p class="muted">Waiting to analyse the transcript…</p>
+    }
+    @case ('failed') {
+      <p class="error">Could not generate insights: {{ insights()?.error }}</p>
+    }
+    @case ('skipped') {
+      @if (!data()) {
+        <p class="muted">Insights were not generated for this meeting yet.</p>
+      }
+    }
+  }
+
+  @if (data(); as d) {
+    <div class="summary">
+      <p>{{ d.summary }}</p>
+      <span [class]="sentimentClass(d.overall_sentiment)">
+        {{ d.overall_sentiment }} ({{ d.overall_sentiment_score.toFixed(1) }})
+      </span>
+    </div>
+
+    @if (suggestions().length) {
+      <div class="suggest">
+        @for (g of suggestions(); track g.speaker) {
+          <span class="chip">
+            {{ g.speaker }} may be <strong>{{ g.name }}</strong>
+            <span class="muted">({{ g.evidence }})</span>
+            <button
+              class="small"
+              (click)="renameSpeaker.emit({ speaker: speakerFor(g.speaker)!, name: g.name })"
+            >
+              Apply
+            </button>
+          </span>
+        }
+      </div>
+    }
+
+    <div class="grid">
+      <div>
+        <h3>
+          Action items <span class="muted">({{ openCount() }} open)</span>
+        </h3>
+        @if (insights()!.action_items.length) {
+          <table class="items">
+            <thead>
+              <tr>
+                <th></th>
+                <th>Task</th>
+                <th>Owner</th>
+                <th>Deadline</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (a of insights()!.action_items; track a.id) {
+                <tr [class.done]="a.status === 'done'">
+                  <td>
+                    <input
+                      type="checkbox"
+                      [checked]="a.status === 'done'"
+                      (change)="toggleDone(a)"
+                      [attr.aria-label]="'Mark done: ' + a.task"
+                    />
+                  </td>
+                  <td>
+                    <span class="task" (click)="a.segment_idx != null && seek.emit(a.segment_idx)">
+                      {{ a.task }}
+                    </span>
+                    <span class="prio {{ a.priority }}">{{ a.priority }}</span>
+                  </td>
+                  <td>
+                    <select (change)="setOwner(a, $any($event.target).value)">
+                      <option value="" [selected]="!a.owner_speaker_id">
+                        {{ a.owner_speaker_id ? 'Unassigned' : a.owner || 'Unassigned' }}
+                      </option>
+                      @for (s of speakers(); track s.id) {
+                        <option [value]="s.id" [selected]="s.id === a.owner_speaker_id">
+                          {{ s.display_name || s.label }}
+                        </option>
+                      }
+                    </select>
+                  </td>
+                  <td>
+                    <input
+                      type="date"
+                      [value]="a.deadline_date ?? ''"
+                      (change)="setDeadline(a, $any($event.target).value)"
+                    />
+                    @if (a.deadline_text) {
+                      <div class="muted small-text">“{{ a.deadline_text }}”</div>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <p class="muted">No action items found.</p>
+        }
+
+        <h3>Decisions</h3>
+        @for (dec of d.decisions; track $index) {
+          <p class="line" (click)="seek.emit(dec.segment)">
+            {{ dec.text }}
+            @if (dec.decided_by.length) {
+              <span class="muted">
+                ·
+                @for (l of dec.decided_by; track l; let last = $last) {
+                  {{ speakerName(l) }}{{ last ? '' : ', ' }}
+                }
+              </span>
+            }
+          </p>
+        } @empty {
+          <p class="muted">No decisions recorded.</p>
+        }
+
+        @if (d.open_questions.length) {
+          <h3>Open questions</h3>
+          <ul>
+            @for (q of d.open_questions; track $index) {
+              <li>{{ q }}</li>
+            }
+          </ul>
+        }
+      </div>
+
+      <div>
+        <h3>Key points</h3>
+        <ul>
+          @for (p of d.key_points; track $index) {
+            <li>{{ p }}</li>
+          }
+        </ul>
+
+        <h3>Topics</h3>
+        @for (t of d.topics; track $index) {
+          <p class="line" (click)="seek.emit(t.start_segment)">
+            <strong>{{ t.title }}</strong> <span class="muted">{{ t.summary }}</span>
+          </p>
+        }
+
+        <h3>Sentiment by speaker</h3>
+        @for (s of d.speaker_sentiment; track s.speaker) {
+          <p class="line">
+            <span [class]="sentimentClass(s.sentiment)">{{ s.sentiment }}</span>
+            {{ speakerName(s.speaker) }} <span class="muted">{{ s.note }}</span>
+          </p>
+        }
+      </div>
+    </div>
+    <p class="muted small-text">Generated by {{ insights()?.model }}. Click an item to hear it.</p>
+  }
+</section>
