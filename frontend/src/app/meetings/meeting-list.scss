@@ -1,0 +1,53 @@
+.upload {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.drop {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  padding: 28px 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: center;
+}
+.drop.dragging {
+  border-color: var(--accent);
+}
+.row {
+  display: flex;
+  gap: 8px;
+}
+.row input {
+  flex: 1;
+}
+.error {
+  color: var(--danger);
+  margin: 0;
+}
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+.item:hover {
+  border-color: var(--accent);
+}
+.main {
+  display: grid;
+  flex: 1;
+}
+.delete {
+  font-size: 12px;
+}

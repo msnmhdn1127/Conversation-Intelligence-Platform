@@ -1,0 +1,59 @@
+name: aci
+
+x-backend-env: &backend-env
+  ACI_DATABASE_URL: postgresql+asyncpg://aci:aci@postgres:5432/aci
+  ACI_REDIS_URL: redis://redis:6379/0
+  ACI_QUEUE_BACKEND: arq
+  ACI_MEDIA_DIR: /data/media
+  ACI_WHISPER_MODEL: ${ACI_WHISPER_MODEL:-small}
+  ACI_WHISPER_DEVICE: ${ACI_WHISPER_DEVICE:-auto}
+  ACI_HF_TOKEN: ${ACI_HF_TOKEN:-}
+  ACI_DIARIZATION_ENABLED: ${ACI_DIARIZATION_ENABLED:-true}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: aci
+      POSTGRES_PASSWORD: aci
+      POSTGRES_DB: aci
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aci"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  api:
+    build: { context: ../backend, target: api }
+    environment: *backend-env
+    volumes: [media:/data/media]
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    build: { context: ../backend, target: worker }
+    environment: *backend-env
+    volumes:
+      - media:/data/media
+      - models:/root/.cache  # Whisper and pyannote weights survive restarts
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  frontend:
+    build: { context: ../frontend }
+    ports: ["4200:80"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  media:
+  models:
