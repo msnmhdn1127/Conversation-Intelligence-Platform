@@ -1,6 +1,7 @@
 [project]
 name = "aci-eval"
 version = "0.1.0"
+license = "MIT"
 description = "AMI Meeting Corpus evaluation for AI Conversation Intelligence"
 requires-python = ">=3.11"
 dependencies = [

@@ -1,6 +1,7 @@
 [project]
 name = "aci-backend"
 version = "0.1.0"
+license = "MIT"
 description = "AI Conversation Intelligence: FastAPI backend and processing pipeline"
 requires-python = ">=3.11"
 dependencies = [
