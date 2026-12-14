@@ -1,0 +1,103 @@
+<a routerLink="/meetings" class="muted back">← All meetings</a>
+
+@if (error()) {
+  <p>{{ error() }}</p>
+} @else if (meeting(); as m) {
+  <header class="head">
+    <div>
+      <h1>{{ m.title }}</h1>
+      <p class="muted">
+        {{ m.original_filename }} · {{ clock(m.duration_s) }}
+        @if (m.language) {
+          · language {{ m.language }}
+        }
+        @if (m.timings?.['rtf'] != null) {
+          · real-time factor {{ m.timings?.['rtf'] }}
+        }
+      </p>
+    </div>
+    <span class="status {{ m.status }}">{{ m.status }}</span>
+  </header>
+
+  @switch (m.status) {
+    @case ('failed') {
+      <div class="card">
+        <p>Processing failed: {{ m.error }}</p>
+        <button (click)="reprocess()">Try again</button>
+      </div>
+    }
+    @case ('completed') {
+      <audio
+        #audio
+        controls
+        preload="metadata"
+        [src]="audioUrl()"
+        (timeupdate)="onTimeUpdate()"
+      ></audio>
+
+      <div class="layout">
+        <aside class="card speakers">
+          <h2>Speakers</h2>
+          @for (row of talkTime(); track row.speaker.id) {
+            <div class="speaker">
+              <span class="dot" [style.background]="color(row.speaker.id)"></span>
+              @if (editing() === row.speaker.id) {
+                <input
+                  #nameInput
+                  type="text"
+                  [value]="name(row.speaker)"
+                  (keydown.enter)="saveName(row.speaker, nameInput.value)"
+                  (keydown.escape)="editing.set(null)"
+                  (blur)="saveName(row.speaker, nameInput.value)"
+                />
+              } @else {
+                <button class="link" title="Rename" (click)="editing.set(row.speaker.id)">
+                  {{ name(row.speaker) }}
+                </button>
+              }
+              <span class="muted share">{{ (row.share * 100).toFixed(0) }}%</span>
+              <div class="bar">
+                <span
+                  [style.width.%]="row.share * 100"
+                  [style.background]="color(row.speaker.id)"
+                ></span>
+              </div>
+            </div>
+          } @empty {
+            <p class="muted">No speakers detected (diarization off or silent audio).</p>
+          }
+        </aside>
+
+        <section class="card transcript">
+          <div class="tools">
+            <h2>Transcript</h2>
+            <input
+              type="text"
+              placeholder="Search this transcript"
+              [value]="filter()"
+              (input)="filter.set($any($event.target).value)"
+            />
+          </div>
+          @for (seg of segments(); track seg.id) {
+            <div class="seg" [class.active]="seg.idx === activeIdx()" (click)="seek(seg)">
+              <span class="time muted">{{ clock(seg.start) }}</span>
+              <span class="who" [style.color]="color(seg.speaker_id)">{{
+                seg.speaker ?? 'Unknown'
+              }}</span>
+              <p>{{ seg.text }}</p>
+            </div>
+          } @empty {
+            <p class="muted">No speech found.</p>
+          }
+        </section>
+      </div>
+    }
+    @default {
+      <div class="card">
+        <p>Transcribing and identifying speakers. This page updates on its own.</p>
+      </div>
+    }
+  }
+} @else {
+  <p class="muted">Loading…</p>
+}

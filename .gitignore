@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+
+# Data and secrets
+.env
+data/
+eval/reports/*/
+!eval/reports/.gitkeep
+*.wav
+*.mp3
+*.mp4
