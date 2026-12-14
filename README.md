@@ -16,7 +16,7 @@ Turn recorded and live business meetings into searchable, speaker-labelled trans
 
 ## Demo
 
-Uploading [`samples/product_launch_sync.wav`](samples/product_launch_sync.wav), a 1:38 synthetic four-person meeting, gives the meeting list and detail views below. Claude found both decisions and all five action items with their owners and deadlines (compare with [`samples/product_launch_sync.md`](samples/product_launch_sync.md)).
+Uploading [`samples/product_launch_sync.wav`](samples/product_launch_sync.wav), a 1:38 synthetic four-person meeting, gives the meeting list and detail views below. Claude found both decisions and all five action items with their deadlines, and the owner for four of the five (the screenshots task was left unassigned; compare with [`samples/product_launch_sync.md`](samples/product_launch_sync.md)).
 
 ![Meeting list](docs/images/meetings-list.png)
 
