@@ -1,0 +1,64 @@
+<h1>Meetings</h1>
+
+<section class="card upload">
+  <label
+    class="drop"
+    [class.dragging]="dragging()"
+    (dragover)="onDragOver($event)"
+    (dragleave)="dragging.set(false)"
+    (drop)="onDrop($event)"
+  >
+    <input type="file" [accept]="accept" (change)="onFileInput($event)" hidden />
+    @if (file(); as f) {
+      <strong>{{ f.name }}</strong>
+      <span class="muted">{{ (f.size / 1048576).toFixed(1) }} MB</span>
+    } @else {
+      <strong>Drop an audio or video file</strong>
+      <span class="muted">or click to choose. WAV, MP3, M4A, FLAC, MP4, MOV, MKV and more.</span>
+    }
+  </label>
+  <div class="row">
+    <input
+      type="text"
+      placeholder="Title (optional)"
+      [value]="title()"
+      (input)="title.set($any($event.target).value)"
+    />
+    <button class="primary" [disabled]="!file() || progress() !== null" (click)="upload()">
+      @if (progress() !== null) {
+        Uploading {{ progress() }}%
+      } @else {
+        Upload and transcribe
+      }
+    </button>
+  </div>
+  @if (error()) {
+    <p class="error">{{ error() }}</p>
+  }
+</section>
+
+@if (loading()) {
+  <p class="muted">Loading…</p>
+} @else if (meetings().length === 0) {
+  <p class="muted">No meetings yet. Upload a recording to get a speaker-labelled transcript.</p>
+} @else {
+  <ul class="list">
+    @for (m of meetings(); track m.id) {
+      <li>
+        <a class="card item" [routerLink]="['/meetings', m.id]">
+          <div class="main">
+            <strong>{{ m.title }}</strong>
+            <span class="muted">
+              {{ m.created_at | date: 'medium' }} · {{ clock(m.duration_s) }}
+              @if (m.language) {
+                · {{ m.language }}
+              }
+            </span>
+          </div>
+          <span class="status {{ m.status }}">{{ m.status }}</span>
+          <button class="delete" title="Delete meeting" (click)="remove(m, $event)">Delete</button>
+        </a>
+      </li>
+    }
+  </ul>
+}
