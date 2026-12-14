@@ -1,5 +1,6 @@
 import shutil
 import uuid
+from datetime import date
 from pathlib import Path
 
 from fastapi import (
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
-from app.db.models import Meeting, MeetingStatus, Segment, Speaker
+from app.db.models import InsightsStatus, Meeting, MeetingStatus, Segment, Speaker
 from app.db.session import get_session
 from app.jobs import enqueue_processing
 from app.schemas import (
@@ -48,6 +49,7 @@ async def upload_meeting(
     background: BackgroundTasks,
     file: UploadFile = File(...),
     title: str | None = Form(None),
+    meeting_date: date | None = Form(None),
     session: AsyncSession = Depends(get_session),
 ) -> Meeting:
     settings = get_settings()
@@ -86,6 +88,7 @@ async def upload_meeting(
         original_filename=filename,
         media_path=str(target),
         status=MeetingStatus.uploaded,
+        meeting_date=meeting_date,
     )
     session.add(meeting)
     await session.commit()
@@ -169,6 +172,7 @@ async def reprocess(
     if meeting.status == MeetingStatus.processing:
         raise HTTPException(status.HTTP_409_CONFLICT, "meeting is already processing")
     meeting.status = MeetingStatus.uploaded
+    meeting.insights_status = InsightsStatus.pending
     await session.commit()
     await enqueue_processing(meeting.id, background)
     return meeting

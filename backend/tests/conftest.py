@@ -10,6 +10,8 @@ from app.config import get_settings
 from app.db.models import Base
 from app.db.session import set_sessionmaker
 from app.jobs import set_pipeline
+from app.llm.client import InsightsResult
+from app.llm.schemas import MeetingInsights
 from app.main import create_app
 from app.pipeline.runner import Pipeline
 from app.pipeline.types import ASRSegment, SpeakerTurn, TranscriptionResult, Word
@@ -36,6 +38,65 @@ class FakeDiarizer:
         return [SpeakerTurn(0.0, 1.5, "SPEAKER_00"), SpeakerTurn(1.5, 3.0, "SPEAKER_01")]
 
 
+SAMPLE_INSIGHTS = {
+    "title": "Kickoff",
+    "summary": "The team agreed to start now.",
+    "key_points": ["Start immediately"],
+    "topics": [{"title": "Start", "summary": "Agreed to start.", "start_segment": 0}],
+    "decisions": [{"text": "Start the project now.", "decided_by": ["SPEAKER_00"], "segment": 0}],
+    "action_items": [
+        {
+            "task": "Send the agenda",
+            "owner_speaker": "SPEAKER_01",
+            "owner_name": None,
+            "deadline_text": "by Friday",
+            "deadline_date": "2026-12-18",
+            "priority": "high",
+            "segment": 1,
+        },
+        {
+            "task": "Book a room",
+            "owner_speaker": "SPEAKER_09",  # unknown label: must be dropped
+            "owner_name": "Sam",
+            "deadline_text": None,
+            "deadline_date": "soon",  # not a date: must be dropped
+            "priority": "low",
+            "segment": 99,  # out of range
+        },
+    ],
+    "open_questions": ["Who else should join?"],
+    "overall_sentiment": "positive",
+    "overall_sentiment_score": 1.7,
+    "speaker_sentiment": [
+        {"speaker": "SPEAKER_00", "sentiment": "positive", "score": 0.6, "note": "eager"},
+    ],
+    "speaker_names": [{"speaker": "SPEAKER_01", "name": "Dana", "evidence": "seg 1"}],
+}
+
+
+class FakeExtractor:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.calls: list[dict] = []
+
+    async def extract(self, segments, meeting_date, title=None, speaker_names=None):
+        self.calls.append(
+            {"segments": segments, "date": meeting_date, "title": title, "names": speaker_names}
+        )
+        if self.fail:
+            raise RuntimeError("Claude credentials missing or invalid: set ANTHROPIC_API_KEY")
+        return InsightsResult(
+            insights=MeetingInsights.model_validate(SAMPLE_INSIGHTS),
+            model="claude-opus-5-5",
+            usage={"input_tokens": 100, "output_tokens": 50},
+        )
+
+
+@pytest.fixture
+def extractor() -> FakeExtractor:
+    return FakeExtractor()
+
+
 @pytest.fixture
 def sample_wav(tmp_path: Path) -> Path:
     path = tmp_path / "tone.wav"
@@ -57,7 +118,7 @@ def sample_wav(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-async def client(tmp_path: Path, monkeypatch):
+async def client(tmp_path: Path, monkeypatch, extractor):
     monkeypatch.setenv("ACI_MEDIA_DIR", str(tmp_path / "media"))
     monkeypatch.setenv("ACI_QUEUE_BACKEND", "inline")
     get_settings.cache_clear()
@@ -69,7 +130,9 @@ async def client(tmp_path: Path, monkeypatch):
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     set_sessionmaker(async_sessionmaker(engine, expire_on_commit=False))
-    set_pipeline(Pipeline(transcriber=FakeTranscriber(), diarizer=FakeDiarizer()))
+    set_pipeline(
+        Pipeline(transcriber=FakeTranscriber(), diarizer=FakeDiarizer(), insights=extractor)
+    )
 
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:

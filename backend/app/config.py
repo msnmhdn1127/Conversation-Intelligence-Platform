@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     hf_token: str | None = None
     diarization_enabled: bool = True
 
+    # Meeting intelligence (Claude). Credentials come from ANTHROPIC_API_KEY or `ant auth login`.
+    insights_enabled: bool = True
+    insights_model: str = "claude-opus-5-5"
+    insights_effort: str = "high"  # low | medium | high | xhigh | max
+    insights_max_tokens: int = 16000
+
 
 @lru_cache
 def get_settings() -> Settings:

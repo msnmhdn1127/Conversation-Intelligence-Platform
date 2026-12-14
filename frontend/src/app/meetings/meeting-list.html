@@ -24,6 +24,12 @@
       [value]="title()"
       (input)="title.set($any($event.target).value)"
     />
+    <input
+      type="date"
+      title="Meeting date, used to resolve deadlines like 'next Friday'"
+      [value]="meetingDate()"
+      (input)="meetingDate.set($any($event.target).value)"
+    />
     <button class="primary" [disabled]="!file() || progress() !== null" (click)="upload()">
       @if (progress() !== null) {
         Uploading {{ progress() }}%

@@ -35,6 +35,14 @@
         (timeupdate)="onTimeUpdate()"
       ></audio>
 
+      <app-insights-panel
+        [meetingId]="m.id"
+        [speakers]="data()!.speakers"
+        [revision]="revision()"
+        (seek)="seekIdx($event)"
+        (renameSpeaker)="saveName($event.speaker, $event.name)"
+      />
+
       <div class="layout">
         <aside class="card speakers">
           <h2>Speakers</h2>

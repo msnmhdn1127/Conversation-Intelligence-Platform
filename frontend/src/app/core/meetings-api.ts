@@ -1,7 +1,7 @@
 import { HttpClient, HttpEvent } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { Meeting, Speaker, Transcript } from './models';
+import { ActionItem, ActionItemUpdate, Insights, Meeting, Speaker, Transcript } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class MeetingsApi {
@@ -16,10 +16,11 @@ export class MeetingsApi {
     return this.http.get<Meeting>(`${this.base}/${id}`);
   }
 
-  upload(file: File, title?: string): Observable<HttpEvent<Meeting>> {
+  upload(file: File, title?: string, meetingDate?: string): Observable<HttpEvent<Meeting>> {
     const form = new FormData();
     form.append('file', file);
     if (title) form.append('title', title);
+    if (meetingDate) form.append('meeting_date', meetingDate);
     return this.http.post<Meeting>(this.base, form, { reportProgress: true, observe: 'events' });
   }
 
@@ -39,6 +40,22 @@ export class MeetingsApi {
 
   delete(id: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/${id}`);
+  }
+
+  insights(id: string): Observable<Insights> {
+    return this.http.get<Insights>(`${this.base}/${id}/insights`);
+  }
+
+  regenerateInsights(id: string): Observable<Insights> {
+    return this.http.post<Insights>(`${this.base}/${id}/insights`, {});
+  }
+
+  updateActionItem(id: string, itemId: string, body: ActionItemUpdate): Observable<ActionItem> {
+    return this.http.patch<ActionItem>(`${this.base}/${id}/action-items/${itemId}`, body);
+  }
+
+  minutesUrl(id: string, format: 'pdf' | 'docx' | 'md', transcript = false): string {
+    return `${this.base}/${id}/minutes?format=${format}&transcript=${transcript}`;
   }
 
   audioUrl(id: string): string {
