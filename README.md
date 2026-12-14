@@ -14,6 +14,18 @@ Turn recorded and live business meetings into searchable, speaker-labelled trans
 | Real-time | WebSocket |
 | Text-to-speech | Piper, Azure Speech |
 
+## Demo
+
+Uploading [`samples/product_launch_sync.wav`](samples/product_launch_sync.wav), a 1:38 synthetic four-person meeting, gives the meeting list and detail views below. Claude found both decisions and all five action items with their deadlines, and the owner for four of the five (the screenshots task was left unassigned; compare with [`samples/product_launch_sync.md`](samples/product_launch_sync.md)).
+
+![Meeting list](docs/images/meetings-list.png)
+
+![Meeting detail with insights and transcript](docs/images/meeting-detail.png)
+
+The exported minutes from the same run: [`samples/product_launch_sync_minutes.pdf`](samples/product_launch_sync_minutes.pdf).
+
+This run had diarization turned off, so the transcript shows a single "Unknown" speaker and owners come from the names said in the meeting. With `ACI_HF_TOKEN` set, speakers are separated and the transcript is labelled per speaker.
+
 ## Architecture
 
 ```
