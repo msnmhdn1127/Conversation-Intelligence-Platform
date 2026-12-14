@@ -25,6 +25,7 @@ export class MeetingList implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly file = signal<File | null>(null);
   protected readonly title = signal('');
+  protected readonly meetingDate = signal(new Date().toISOString().slice(0, 10));
   protected readonly progress = signal<number | null>(null);
   protected readonly dragging = signal(false);
   protected readonly clock = formatClock;
@@ -83,7 +84,7 @@ export class MeetingList implements OnInit {
     if (!file) return;
     this.error.set(null);
     this.progress.set(0);
-    this.api.upload(file, this.title() || undefined).subscribe({
+    this.api.upload(file, this.title() || undefined, this.meetingDate() || undefined).subscribe({
       next: (event) => {
         if (event.type === HttpEventType.UploadProgress && event.total) {
           this.progress.set(Math.round((100 * event.loaded) / event.total));

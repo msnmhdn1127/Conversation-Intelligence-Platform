@@ -33,9 +33,11 @@ Uploaded files and live audio share one pipeline (`backend/app/pipeline`), so ba
 | --- | --- |
 | `backend/app/api` | REST routes: upload, meetings, transcripts, speakers, audio |
 | `backend/app/pipeline` | `audio`, `asr`, `diarization`, `align`, `runner` |
+| `backend/app/llm` | Claude extraction: schema, prompts, client, storage service |
+| `backend/app/export` | Meeting minutes as Markdown, Word (python-docx) and PDF (ReportLab) |
 | `backend/app/db` | SQLAlchemy models; migrations in `backend/alembic` |
 | `backend/app/worker.py` | arq worker that runs the pipeline |
-| `frontend/` | Angular app: upload, meeting list, transcript player with speaker talk time |
+| `frontend/` | Angular app: upload, meeting list, transcript player, insights panel, minutes export |
 | `eval/` | `aci-eval` CLI: AMI download, WER, CER, DER, RTF reports |
 | `infra/` | Docker Compose for Postgres, Redis, API, worker, frontend |
 
@@ -46,7 +48,9 @@ cp .env.example infra/.env          # add ACI_HF_TOKEN for diarization
 docker compose -f infra/docker-compose.yml up --build
 ```
 
-Open http://localhost:4200, upload an audio or video file, and the transcript appears when the worker finishes. API docs: http://localhost:8000/docs.
+Open http://localhost:4200, upload an audio or video file, and the transcript appears when the worker finishes, followed by Claude's summary, decisions and action items. API docs: http://localhost:8000/docs.
+
+Claude needs credentials: run `ant auth login` or set `ANTHROPIC_API_KEY`. Without them the transcript still works and the meeting shows why insights failed; generate them later from the meeting page.
 
 Diarization uses a gated model: accept the terms of [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) and set `ACI_HF_TOKEN`. Set `ACI_DIARIZATION_ENABLED=false` to transcribe without speakers.
 
@@ -65,12 +69,25 @@ pytest                                  # uses SQLite and fake models; no GPU or
 cd frontend && npm install && npm start  # http://localhost:4200, proxies /api to :8000
 ```
 
+## Meeting intelligence
+
+After transcription, the worker sends the speaker-labelled transcript to Claude (`claude-opus-5-5`, effort `high`, structured outputs) and stores a validated record:
+
+- summary, key points, topics with their start segment
+- decisions with who made them
+- action items with owner (a speaker or a named person), deadline as said and resolved to a date, priority
+- open questions, overall and per-speaker sentiment
+- likely speaker names, offered in the UI as one-click renames
+
+Action items are rows of their own, so they can be ticked off, reassigned and re-dated. Minutes export at `GET /api/meetings/{id}/minutes?format=pdf|docx|md&transcript=true`. Configure with `ACI_INSIGHTS_MODEL`, `ACI_INSIGHTS_EFFORT` and `ACI_INSIGHTS_ENABLED`. Requests opt in to server-side refusal fallbacks (`fallbacks: "default"`).
+
 ## Evaluation on AMI
 
 ```bash
 pip install -e backend[ml] -e eval
 aci-eval prepare --split test --limit 4                 # audio, RTTM, UEM, manual words
 aci-eval transcription --split test --limit 4 --whisper-model small
+aci-eval insights --split test --limit 4                # needs Claude credentials
 ```
 
 Each run writes `eval/reports/transcription-<split>-<time>/` with `results.json`, `report.md`, per-meeting hypothesis text and RTTM files.
@@ -80,13 +97,14 @@ Each run writes `eval/reports/transcription-<split>-<time>/` with `results.json`
 | WER, CER | AMI manual words (NXT v1.6.2) | `jiwer`, after lowercasing, removing punctuation and fillers; corpus-level WER |
 | DER | Full-corpus-ASR "only words" RTTM + UEM ([setup](https://github.com/pyannote/AMI-diarization-setup)) | `pyannote.metrics`, no collar, overlap scored by default |
 | RTF | — | processing time / audio duration, total and per stage |
-| Summary quality, action item F1 | AMI abstractive summaries | milestone 2 |
+| Action item F1, decision F1 | `actions` and `decisions` of the AMI abstractive summaries | One-to-one matching by a Claude judge (`--matcher judge`, default) or ROUGE-L (`--matcher lexical`); micro precision, recall, F1 |
+| Summary quality | `abstract` of the AMI abstractive summaries | ROUGE-1/2/L F1 plus judge scores (coverage, accuracy, conciseness, 1 to 5) |
 | Time to first token | — | milestone 3 |
 
 ## Roadmap
 
-1. **M1 Foundation and offline transcription** (this release): upload, FFmpeg, multilingual Faster-Whisper, pyannote diarization, speaker-attributed transcript, Angular viewer, WER/CER/DER/RTF on AMI.
-2. **M2 Meeting intelligence**: Claude summary, decisions, action items, owners, deadlines, topics, sentiment, minutes, Word/PDF export.
+1. **M1 Foundation and offline transcription** (done): upload, FFmpeg, multilingual Faster-Whisper, pyannote diarization, speaker-attributed transcript, Angular viewer, WER/CER/DER/RTF on AMI.
+2. **M2 Meeting intelligence** (done): Claude summary, decisions, action items, owners, deadlines, topics, sentiment, minutes, Word/PDF export.
 3. **M3 Real-time**: WebSocket streaming, partial transcripts, live notes, TTFT.
 4. **M4 Search, speakers, voice**: full-text and semantic search, voice-profile speaker identification, TTS, analytics dashboard.
 5. **M5 Hardening and report**: auth, load test, full AMI benchmark report.

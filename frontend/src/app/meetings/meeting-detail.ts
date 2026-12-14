@@ -10,13 +10,14 @@ import {
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { InsightsPanel } from './insights-panel';
 import { MeetingsApi } from '../core/meetings-api';
 import { Speaker, Transcript, TranscriptSegment } from '../core/models';
 import { formatClock, speakerColor } from '../core/format';
 
 @Component({
   selector: 'app-meeting-detail',
-  imports: [RouterLink],
+  imports: [RouterLink, InsightsPanel],
   templateUrl: './meeting-detail.html',
   styleUrl: './meeting-detail.scss',
 })
@@ -32,6 +33,7 @@ export class MeetingDetail {
   protected readonly currentTime = signal(0);
   protected readonly filter = signal('');
   protected readonly editing = signal<string | null>(null);
+  protected readonly revision = signal(0);
   protected readonly clock = formatClock;
   protected readonly audio = viewChild<ElementRef<HTMLAudioElement>>('audio');
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -106,6 +108,11 @@ export class MeetingDetail {
     void el.play();
   }
 
+  seekIdx(idx: number): void {
+    const seg = this.data()?.segments.find((s) => s.idx === idx);
+    if (seg) this.seek(seg);
+  }
+
   onTimeUpdate(): void {
     this.currentTime.set(this.audio()?.nativeElement.currentTime ?? 0);
   }
@@ -114,7 +121,10 @@ export class MeetingDetail {
     this.editing.set(null);
     const next = value.trim();
     if (next === (sp.display_name ?? '')) return;
-    this.api.renameSpeaker(this.id(), sp.id, next).subscribe(() => this.load(this.id()));
+    this.api.renameSpeaker(this.id(), sp.id, next).subscribe(() => {
+      this.load(this.id());
+      this.revision.update((v) => v + 1);
+    });
   }
 
   reprocess(): void {

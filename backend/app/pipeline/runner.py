@@ -10,7 +10,8 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
-from app.db.models import Meeting, MeetingStatus, Segment, Speaker
+from app.db.models import InsightsStatus, Meeting, MeetingStatus, Segment, Speaker
+from app.llm.client import InsightsExtractor
 from app.pipeline import audio
 from app.pipeline.align import assign_speakers
 from app.pipeline.asr import FasterWhisperTranscriber, Transcriber
@@ -29,6 +30,13 @@ def default_transcriber() -> Transcriber:
 
 
 @lru_cache
+def default_insights() -> InsightsExtractor:
+    from app.llm.client import ClaudeInsightsExtractor
+
+    return ClaudeInsightsExtractor()
+
+
+@lru_cache
 def default_diarizer() -> Diarizer | None:
     s = get_settings()
     if not s.diarization_enabled:
@@ -43,8 +51,10 @@ class Pipeline:
         diarizer: Diarizer | None = None,
         settings: Settings | None = None,
         use_default_diarizer: bool = True,
+        insights: InsightsExtractor | None = None,
     ) -> None:
         self.settings = settings or get_settings()
+        self._insights = insights
         self._transcriber = transcriber
         self._diarizer = diarizer
         self._use_default_diarizer = use_default_diarizer
@@ -52,6 +62,12 @@ class Pipeline:
     @property
     def transcriber(self) -> Transcriber:
         return self._transcriber or default_transcriber()
+
+    @property
+    def insights(self) -> InsightsExtractor | None:
+        if self._insights is not None:
+            return self._insights
+        return default_insights() if self.settings.insights_enabled else None
 
     @property
     def diarizer(self) -> Diarizer | None:
@@ -146,3 +162,18 @@ class Pipeline:
         meeting.timings = meta["timings"]
         meeting.status = MeetingStatus.completed
         await session.commit()
+
+        try:
+            extractor = self.insights
+        except Exception as exc:  # noqa: BLE001 - e.g. SDK could not be configured
+            meeting.insights_status = InsightsStatus.failed
+            meeting.insights_error = str(exc)[:2000]
+            await session.commit()
+            return
+        if extractor is None:
+            meeting.insights_status = InsightsStatus.skipped
+            await session.commit()
+            return
+        from app.llm.service import generate_insights
+
+        await generate_insights(session, meeting.id, extractor)
